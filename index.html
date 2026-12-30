@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>CRIMSON EYE // PROCEDURAL ASCII</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #000000;
+      font-family: monospace;
+      color: #ffffff;
+    }
+    #viewport {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .hud {
+      position: absolute;
+      top: 14px;
+      left: 16px;
+      font-size: 11px;
+      line-height: 1.5;
+      color: rgba(255, 255, 255, 0.4);
+      pointer-events: none;
+      z-index: 10;
+    }
+    .alert { color: #ff1a40; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+  <div class="hud">
+    <div>OCULAR DAEMON // ASCII ENGINE</div>
+    <div class="alert">STATUS: ACTIVE &amp; TRACKING</div>
+    <div>TAP SCREEN: BLINK</div>
+  </div>
+
+  <canvas id="viewport"></canvas>
+
+  <script>
+    const canvas = document.getElementById('viewport');
+    const ctx = canvas.getContext('2d');
+
+    let W = canvas.width = window.innerWidth || 360;
+    let H = canvas.height = window.innerHeight || 640;
+
+    window.addEventListener('resize', () => {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    });
+
+    // Набор символов плотности
+    const GLYPHS = " .':;!+*#%@$";
+
+    // Отслеживание пальца
+    const target = { x: W * 0.5, y: H * 0.5 };
+    const look = { x: 0, y: 0 };
+
+    function setTarget(x, y) {
+      target.x = x;
+      target.y = y;
+    }
+
+    window.addEventListener('mousemove', (e) => setTarget(e.clientX, e.clientY));
+    window.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 0) setTarget(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+
+    window.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 0) setTarget(e.touches[0].clientX, e.touches[0].clientY);
+      triggerBlink();
+    }, { passive: true });
+
+    window.addEventListener('mousedown', () => triggerBlink());
+
+    // Моргание
+    let blink = 1.0;
+    let isBlinking = false;
+    let blinkTimer = 0;
+    let nextBlink = 3.0;
+
+    function triggerBlink() {
+      if (!isBlinking) {
+        isBlinking = true;
+        blinkTimer = 0;
+      }
+    }
+
+    // Случайный шум
+    function hash(x, y) {
+      return (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
+    }
+
+    let lastTime = performance.now();
+
+    function loop(now) {
+      const dt = Math.min((now - lastTime) / 1000, 0.1);
+      lastTime = now;
+
+      nextBlink -= dt;
+      if (nextBlink <= 0 && !isBlinking) {
+        triggerBlink();
+        nextBlink = 3.0 + Math.random() * 3.5;
+      }
+
+      if (isBlinking) {
+        blinkTimer += dt * 9.0;
+        blink = Math.max(0.01, 1.0 - Math.sin(Math.min(Math.PI, blinkTimer)));
+        if (blinkTimer >= Math.PI) {
+          blink = 1.0;
+          isBlinking = false;
+        }
+      }
+
+      const cx = W * 0.5;
+      const cy = H * 0.5;
+
+      const targetLookX = Math.max(-1, Math.min(1, (target.x - cx) / (W * 0.4)));
+      const targetLookY = Math.max(-1, Math.min(1, (target.y - cy) / (H * 0.4)));
+      look.x += (targetLookX - look.x) * dt * 7.0;
+      look.y += (targetLookY - look.y) * dt * 7.0;
+
+      // 1. Очистка
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, W, H);
+
+      // 2. Сетка
+      const cellW = 8;
+      const cellH = 11;
+      ctx.font = '11px monospace';
+      ctx.textBaseline = 'top';
+
+      const baseR = Math.min(W, H) * 0.42;
+      const eyeW = baseR * 1.5;
+      const eyeH = baseR * 0.82 * blink;
+
+      const irisR = baseR * 0.46;
+      const pupilR = baseR * 0.18 + Math.sin(now * 0.003) * (baseR * 0.015);
+
+      const irisX = cx + look.x * (baseR * 0.28);
+      const irisY = cy + look.y * (baseR * 0.16);
+
+      const cols = Math.floor(W / cellW);
+      const rows = Math.floor(H / cellH);
+
+      for (let r = 0; r < rows; r++) {
+        const py = r * cellH;
+        const dy = (py - cy) / (eyeH + 0.001);
+
+        for (let c = 0; c < cols; c++) {
+          const px = c * cellW;
+          const dx = (px - cx) / eyeW;
+
+          // Форма века: dy^2 + dx^2 < 1.0 с миндалевидным приплющиванием
+          const lidDist = (dx * dx) + (dy * dy * 1.8);
+          if (lidDist > 1.0) {
+            // Темная кайма ресниц
+            if (lidDist < 1.25 && ((c + r) % 3 === 0)) {
+              ctx.fillStyle = '#22080c';
+              ctx.fillText('.', px, py);
+            }
+            continue;
+          }
+
+          // Внутри глаза
+          const dIris = Math.hypot(px - irisX, py - irisY);
+          const angle = Math.atan2(py - irisY, px - irisX);
+
+          let char = '.';
+          let color = '#ffffff';
+
+          if (dIris < pupilR) {
+            // ЗРАЧОК
+            char = ((c + r) % 2 === 0) ? '#' : '@';
+            color = '#0c0203';
+          } else if (dIris < irisR) {
+            // КРОВАВАЯ РАДУЖКА
+            const norm = (dIris - pupilR) / (irisR - pupilR);
+            const fiber = Math.sin(angle * 28.0 + norm * 8.0) * 0.5 + 0.5;
+            const ring = Math.sin(norm * Math.PI);
+            const bright = Math.max(0.15, Math.min(0.95, fiber * 0.55 + ring * 0.45));
+
+            const idx = Math.floor(bright * (GLYPHS.length - 1));
+            char = GLYPHS[idx];
+
+            const rVal = Math.floor(180 + bright * 75);
+            const gVal = Math.floor(12 + bright * 35);
+            const bVal = Math.floor(20 + bright * 40);
+            color = 'rgb(' + rVal + ',' + gVal + ',' + bVal + ')';
+
+            // Блик
+            const dGlint = Math.hypot(px - (irisX - pupilR * 0.4), py - (irisY - pupilR * 0.4));
+            if (dGlint < pupilR * 0.35) {
+              char = '%';
+              color = '#ffffff';
+            }
+          } else {
+            // БЕЛОК ГЛАЗА (СКЛЕРА)
+            const vein = Math.sin(px * 0.08 + py * 0.11);
+            const isVein = Math.abs(vein) > 0.85;
+
+            const bright = Math.max(0.2, 0.7 - lidDist * 0.35);
+            const idx = Math.floor(bright * (GLYPHS.length - 1));
+            char = GLYPHS[idx];
+
+            if (isVein) {
+              color = '#a82432';
+            } else {
+              const grey = Math.floor(160 + bright * 70);
+              color = 'rgb(' + grey + ',' + Math.floor(grey * 0.92) + ',' + Math.floor(grey * 0.9) + ')';
+            }
+          }
+
+          // Тень верхнего века
+          if (dy < -0.25) {
+            color = '#3a2024';
+          }
+
+          ctx.fillStyle = color;
+          ctx.fillText(char, px, py);
+        }
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
